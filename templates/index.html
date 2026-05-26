@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Residential Embodied Carbon Prediction</title>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 1200px; margin: 40px auto; padding: 20px; background: #f5f5f5; }
+        .card { background: white; padding: 25px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        h2 { color: #2c3e50; margin-top: 0; }
+
+        .tab-buttons {
+            display: flex;
+            gap: 5px;
+            margin-bottom: 20px;
+            border-bottom: 1px solid #ccc;
+        }
+        .tab-button {
+            background: #e9ecef;
+            border: none;
+            padding: 10px 20px;
+            font-size: 16px;
+            cursor: pointer;
+            border-radius: 8px 8px 0 0;
+            color: #2c3e50;
+            transition: background 0.2s;
+        }
+        .tab-button.active {
+            background: white;
+            border-bottom: 2px solid #2c3e50;
+            font-weight: bold;
+        }
+        .tab-button:hover:not(.active) { background: #dee2e6; }
+
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+        .field { margin-bottom: 15px; display: flex; flex-wrap: wrap; align-items: center; }
+        .field label { width: 280px; font-weight: bold; }
+        .field input, .field select { flex: 1; padding: 8px; border: 1px solid #ccc; border-radius: 4px; }
+        .field-note { font-size: 12px; color: #666; display: block; margin-top: 4px; width: 100%; text-align: left; margin-left: 280px; }
+        button { background: #2c3e50; color: white; border: none; padding: 10px 25px; border-radius: 4px; cursor: pointer; font-size: 16px; }
+        button:hover { background: #1a252f; }
+        .footer { margin-top: 20px; font-size: 12px; color: #777; text-align: center; }
+        hr { margin: 20px 0; }
+        .building-block { background: #f9f9f9; border-left: 4px solid #2c3e50; padding: 15px; margin-bottom: 20px; border-radius: 5px; }
+        .remove-btn { background: #e74c3c; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; font-size: 12px; float: right; }
+        .remove-btn:hover { background: #c0392b; }
+        .add-btn { background: #27ae60; margin-top: 10px; }
+        .add-btn:hover { background: #2ecc71; }
+        .batch-area { text-align: center; margin: 30px 0; }
+        .batch-area input { margin: 10px; }
+        .sample-link { font-size: 12px; margin-top: 10px; }
+
+        /* 随机预测样式 */
+        .random-param-group { margin-bottom: 20px; border: 1px solid #ddd; padding: 15px; border-radius: 5px; }
+        .random-option { margin-right: 20px; display: inline-block; }
+        .slider-row { margin: 10px 0; display: flex; align-items: center; gap: 15px; flex-wrap: wrap; }
+        .slider-row label { width: auto; min-width: 80px; }
+        .slider-row input[type="range"] { flex: 2; min-width: 200px; }
+        .slider-row span { min-width: 80px; }
+    </style>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script src="https://unpkg.com/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+<div class="card">
+    <h2>Residential Embodied Carbon Prediction</h2>
+
+    <!-- 选项卡 -->
+    <div class="tab-buttons">
+        <button class="tab-button active" id="tabSingle">Single Prediction</button>
+        <button class="tab-button" id="tabBatch">Batch Prediction</button>
+        <button class="tab-button" id="tabRandom">Random Prediction</button>
+    </div>
+
+    <!-- ================= 自输入预测模式（不变） ================= -->
+    <div id="singleMode" class="tab-content active">
+        <div style="background: #e9ecef; padding: 15px; border-radius: 8px; margin-bottom: 20px;">
+            <h3 style="margin-top:0;">Project Location (auto-fill by city)</h3>
+            <div class="field">
+                <label>Province：</label>
+                <select id="provinceSelect"><option value="">-- Select province --</option></select>
+            </div>
+            <div class="field">
+                <label>City：</label>
+                <select id="citySelect"><option value="">-- Select city --</option></select>
+            </div>
+            <div style="font-size:12px; color:#666; margin-top:5px;">* Selecting a city will automatically fill Economic level, Grid emission factor, and Climate type below.
+            <br>* Due to data collection limitations, predictions for Tibet Province are not supported.
+            <br>* Due to data collection limitations, predictions for cities and regions with a climate type of Mild Zone are not supported.</div>
+        </div>
+        <hr>
+        <form action="/predict" method="post" id="predictionForm">
+            <div class="field">
+                <label>Economic level：</label>
+                <select name="Economic level" id="economicLevel" required>
+                    <option value="First-tier cities">First-tier cities</option>
+                    <option value="New first-tier cities">New first-tier cities</option>
+                    <option value="Second-tier cities">Second-tier cities</option>
+                    <option value="Third-tier and below cities">Third-tier and below cities</option>
+                </select>
+                <span class="field-note">Based on 2025 data.</span>
+            </div>
+            <div class="field">
+                <label>Provincial grid emission factor (kg CO₂e/kwh)：</label>
+                <input type="number" step="any" name="Provincial grid emission factor (kg CO₂e/kwh)" id="emissionFactor" required>
+                <span class="field-note">Based on 2023 data.</span>
+            </div>
+            <div class="field"><label>Climate type：</label>
+                <select name="Climate type" id="climateType" required>
+                    <option value="Cold">Cold</option>
+                    <option value="Hot-Summer and Cold-Winter">Hot-Summer and Cold-Winter</option>
+                    <option value="Hot-Summer and Warm-Winter">Hot-Summer and Warm-Winter</option>
+                    <option value="Severe Cold">Severe Cold</option>
+                </select>
+            </div>
+            <hr>
+            <h3>Building Types</h3>
+            <div id="buildingsContainer"></div>
+            <button type="button" class="add-btn" onclick="addBuildingBlock()">+ Add Building Type</button>
+            <div style="text-align: center; margin-top: 30px;">
+                <button type="submit">Predict Project</button>
+            </div>
+        </form>
+    </div>
+
+    <!-- ================= 批量预测模式（不变） ================= -->
+    <div id="batchMode" class="tab-content">
+        <div class="batch-area">
+            <p>Upload an Excel file (.xlsx) with the following columns:</p>
+            <ul style="text-align: left; max-width: 600px; margin: 10px auto;">
+                <li><strong>Case</strong> (identifier)</li>
+                <li><strong>Province</strong>(Due to data collection limitations, predictions for Tibet Province are not supported. Please refer to the city.xlsx file in the project for the list of inputtable provinces.)</li>
+                <li><strong>City</strong>(Due to data collection limitations, predictions for cities and regions with a climate type of Mild Zone are not supported. Please refer to the city.xlsx file in the project for the list of inputtable cities.)</li>
+                <li><strong>Green label</strong> (No/Yes)</li>
+                <li><strong>Building height (m)</strong></li>
+                <li><strong>Number of basement floors</strong> (0,1,2)</li>
+                <li><strong>Total building area (㎡)</strong></li>
+                <li><strong>Main building material type</strong> (Brick/Concrete block/Reinforced concrete/Steel)</li>
+                <li><strong>Prefabrication rate</strong> (No/≥50%/＜50%)</li>
+            </ul>
+            <p><a href="/download_template" class="sample-link">⬇ Download Excel template</a></p>
+            <form id="batchForm" enctype="multipart/form-data">
+                <input type="file" id="batchFile" accept=".xlsx" required>
+                <button type="submit">Upload & Predict</button>
+            </form>
+            <div id="batchResult" style="margin-top: 20px;"></div>
+        </div>
+    </div>
+
+    <!-- ================= 随机预测模式（新版：多选框 + 数字输入框 + 滑动步长） ================= -->
+    <div id="randomMode" class="tab-content">
+        <div style="background: #e9ecef; padding: 15px; border-radius: 8px; margin-bottom: 20px;">
+            <h3 style="margin-top:0;">Project Location (auto-fill by city)</h3>
+            <div class="field">
+                <label>Province：</label>
+                <select id="randProvinceSelect"><option value="">-- Select province --</option></select>
+            </div>
+            <div class="field">
+                <label>City：</label>
+                <select id="randCitySelect"><option value="">-- Select city --</option></select>
+            </div>
+            <div style="font-size:12px; color:#666;">* Selecting a city will automatically fill Economic level, Grid emission factor, and Climate type.
+            <br>* Due to data collection limitations, predictions for Tibet Province are not supported.
+            <br>* Due to data collection limitations, predictions for cities and regions with a climate type of Mild Zone are not supported.</div>
+        </div>
+
+        <hr>
+        <form id="randomForm">
+            <div class="field">
+                <label>Economic level：</label>
+                <input type="text" id="randEconomicLevel" readonly style="background:#e9ecef;">
+                <span class="field-note">Based on 2025 data.</span>
+            </div>
+            <div class="field">
+                <label>Provincial grid emission factor (kg CO₂e/kwh)：</label>
+                <input type="text" id="randEmissionFactor" readonly style="background:#e9ecef;">
+                <span class="field-note">Based on 2023 data.</span>
+            </div>
+            <div class="field"><label>Climate type：</label>
+                <input type="text" id="randClimateType" readonly style="background:#e9ecef;">
+            </div>
+            <hr>
+            <h3>Select values to include in random combination (at least one per category)</h3>
+
+            <!-- Green label 多选 -->
+            <div class="random-param-group">
+                <label><strong>Green label:</strong></label><br>
+                <label class="random-option"><input type="checkbox" name="green_values" value="No"> No</label>
+                <label class="random-option"><input type="checkbox" name="green_values" value="Yes"> Yes</label>
+            </div>
+
+            <!-- Number of basement floors 多选 -->
+            <div class="random-param-group">
+                <label><strong>Number of basement floors:</strong></label><br>
+                <label class="random-option"><input type="checkbox" name="basement_values" value="0"> 0</label>
+                <label class="random-option"><input type="checkbox" name="basement_values" value="1"> 1</label>
+                <label class="random-option"><input type="checkbox" name="basement_values" value="2"> 2</label>
+            </div>
+
+            <!-- Main building material type 多选 -->
+            <div class="random-param-group">
+                <label><strong>Main building material type:</strong></label><br>
+                <label class="random-option"><input type="checkbox" name="material_values" value="Brick"> Brick</label>
+                <label class="random-option"><input type="checkbox" name="material_values" value="Concrete block"> Concrete block</label>
+                <label class="random-option"><input type="checkbox" name="material_values" value="Reinforced concrete"> Reinforced concrete</label>
+                <label class="random-option"><input type="checkbox" name="material_values" value="Steel"> Steel</label>
+            </div>
+
+            <!-- Prefabrication rate 多选 -->
+            <div class="random-param-group">
+                <label><strong>Prefabrication rate:</strong></label><br>
+                <label class="random-option"><input type="checkbox" name="prefab_values" value="No"> No</label>
+                <label class="random-option"><input type="checkbox" name="prefab_values" value="≥50%"> ≥50%</label>
+                <label class="random-option"><input type="checkbox" name="prefab_values" value="＜50%"> ＜50%</label>
+            </div>
+
+            <hr>
+            <h3>Building height (m)</h3>
+            <div class="field">
+                <label>Mode:</label>
+                <label><input type="radio" name="heightMode" value="fixed" checked> Fixed value</label>
+                <label><input type="radio" name="heightMode" value="range"> Range</label>
+            </div>
+            <div id="heightFixedDiv">
+                <div class="field"><label>Fixed height (m):</label><input type="number" step="any" id="heightFixedValue" value="10"></div>
+            </div>
+            <div id="heightRangeDiv" style="display: none;">
+                <div class="field"><label>Start (m):</label><input type="number" step="any" id="heightStart" value="5"></div>
+                <div class="field"><label>End (m):</label><input type="number" step="any" id="heightEnd" value="50"></div>
+                <div class="slider-row">
+                    <label>Step (m):</label>
+                    <input type="range" id="heightStepSlider" min="0.5" max="5" step="0.5" value="1">
+                    <span id="heightStepVal">1</span>
+                </div>
+            </div>
+
+            <hr>
+            <h3>Total building area (㎡)</h3>
+            <div class="field">
+                <label>Mode:</label>
+                <label><input type="radio" name="areaMode" value="fixed" checked> Fixed value</label>
+                <label><input type="radio" name="areaMode" value="range"> Range</label>
+            </div>
+            <div id="areaFixedDiv">
+                <div class="field"><label>Fixed area (㎡):</label><input type="number" step="any" id="areaFixedValue" value="500"></div>
+            </div>
+            <div id="areaRangeDiv" style="display: none;">
+                <div class="field"><label>Start (㎡):</label><input type="number" step="any" id="areaStart" value="100"></div>
+                <div class="field"><label>End (㎡):</label><input type="number" step="any" id="areaEnd" value="1000"></div>
+                <div class="slider-row">
+                    <label>Step (㎡):</label>
+                    <input type="range" id="areaStepSlider" min="0" max="1000" step="50" value="50">
+                    <span id="areaStepVal">50</span>
+                </div>
+            </div>
+
+            <div style="text-align: center; margin-top: 30px;">
+                <button type="submit">Run Random Prediction</button>
+            </div>
+        </form>
+        <div id="randomResult" style="margin-top: 30px; display: none;">
+            <hr>
+            <h3>Prediction Results</h3>
+            <div style="overflow-x: auto;">
+                <table id="randomResultTable" border="1" cellpadding="5" style="width:100%; border-collapse: collapse;">
+                    <thead><tr><th>#</th><th>Green label</th><th>Basement</th><th>Material</th><th>Prefab</th><th>Height (m)</th><th>Area (㎡)</th><th>Intensity (kg CO₂e/m²)</th></tr></thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+            <canvas id="randomLineChart" width="800" height="400"></canvas><br>
+            <button id="exportRandomExcel">Export Results to Excel</button>
+        </div>
+    </div>
+
+    <div class="footer">This tool is based on the CatBoost model and is for research reference only.</div>
+</div>
+
+<script>
+    let cityData = [];
+    let buildingIndex = 0;
+
+    fetch('/api/cities')
+        .then(response => response.json())
+        .then(data => {
+            cityData = data.cities;
+            initProvinceSelect();
+            initRandProvinceSelect();
+            addBuildingBlock();
+            setupModeSwitches();
+            setupSliders();
+        })
+        .catch(error => console.error('Error loading city data:', error));
+
+    function getProvinces() {
+        const provincesSet = new Set();
+        cityData.forEach(city => provincesSet.add(city.province));
+        return Array.from(provincesSet).sort();
+    }
+    function getCitiesByProvince(province) {
+        return cityData.filter(city => city.province === province).map(city => city.city);
+    }
+    function getCityInfo(cityName) {
+        return cityData.find(city => city.city === cityName);
+    }
+
+    // 单预测模式
+    function initProvinceSelect() {
+        const provinceSelect = document.getElementById('provinceSelect');
+        getProvinces().forEach(prov => {
+            const option = document.createElement('option');
+            option.value = prov; option.textContent = prov;
+            provinceSelect.appendChild(option);
+        });
+    }
+    function updateCities() {
+        const selectedProvince = document.getElementById('provinceSelect').value;
+        const citySelect = document.getElementById('citySelect');
+        citySelect.innerHTML = '<option value="">-- Select city --</option>';
+        if (!selectedProvince) return;
+        getCitiesByProvince(selectedProvince).forEach(city => {
+            const option = document.createElement('option');
+            option.value = city; option.textContent = city;
+            citySelect.appendChild(option);
+        });
+    }
+    function autoFill() {
+        const selectedCity = document.getElementById('citySelect').value;
+        if (!selectedCity) return;
+        const cityInfo = getCityInfo(selectedCity);
+        if (!cityInfo) return;
+        const econSelect = document.getElementById('economicLevel');
+        for (let i = 0; i < econSelect.options.length; i++) {
+            if (econSelect.options[i].value === cityInfo.economic_level) {
+                econSelect.selectedIndex = i; break;
+            }
+        }
+        document.getElementById('emissionFactor').value = cityInfo.emission_factor;
+        const climateSelect = document.getElementById('climateType');
+        for (let i = 0; i < climateSelect.options.length; i++) {
+            if (climateSelect.options[i].value === cityInfo.climate_type) {
+                climateSelect.selectedIndex = i; break;
+            }
+        }
+    }
+    document.getElementById('provinceSelect').addEventListener('change', updateCities);
+    document.getElementById('citySelect').addEventListener('change', autoFill);
+
+    function addBuildingBlock() {
+        const container = document.getElementById('buildingsContainer');
+        const idx = buildingIndex++;
+        const blockId = `building_${idx}`;
+        const div = document.createElement('div');
+        div.className = 'building-block';
+        div.id = blockId;
+        div.innerHTML = `
+            <button type="button" class="remove-btn" onclick="removeBuildingBlock('${blockId}')">Remove</button>
+            <div class="field"><label>Building type name：</label><input type="text" name="building_type_name" placeholder="e.g., Villa, Apartment, etc." required></div>
+            <div class="field"><label>Number of buildings：</label><input type="number" step="1" min="1" name="building_count" value="1" required></div>
+            <div class="field"><label>Green label：</label><select name="Green label"><option value="No">No</option><option value="Yes">Yes</option></select></div>
+            <div class="field"><label>Building height (m)：</label><input type="number" step="any" name="Building height (m)" required></div>
+            <div class="field"><label>Number of basement floors：</label><select name="Number of basement floors"><option value="0">0</option><option value="1">1</option><option value="2">2</option></select></div>
+            <div class="field"><label>Total building area per building (㎡)：</label><input type="number" step="any" name="Total building area (㎡)" required></div>
+            <div class="field"><label>Main building material type：</label><select name="Main building material type"><option value="Brick">Brick</option><option value="Concrete block">Concrete block</option><option value="Reinforced concrete">Reinforced concrete</option><option value="Steel">Steel</option></select></div>
+            <div class="field"><label>Prefabrication rate：</label><select name="Prefabrication rate"><option value="No">No</option><option value="≥50%">≥50%</option><option value="＜50%">＜50%</option></select></div>
+        `;
+        container.appendChild(div);
+    }
+    function removeBuildingBlock(blockId) {
+        const block = document.getElementById(blockId);
+        if (block) block.remove();
+    }
+
+    // 随机预测模式省/市联动
+    function initRandProvinceSelect() {
+        const provinceSelect = document.getElementById('randProvinceSelect');
+        getProvinces().forEach(prov => {
+            const option = document.createElement('option');
+            option.value = prov; option.textContent = prov;
+            provinceSelect.appendChild(option);
+        });
+    }
+    function updateRandCities() {
+        const selectedProvince = document.getElementById('randProvinceSelect').value;
+        const citySelect = document.getElementById('randCitySelect');
+        citySelect.innerHTML = '<option value="">-- Select city --</option>';
+        if (!selectedProvince) return;
+        getCitiesByProvince(selectedProvince).forEach(city => {
+            const option = document.createElement('option');
+            option.value = city; option.textContent = city;
+            citySelect.appendChild(option);
+        });
+    }
+    function autoFillRand() {
+        const selectedCity = document.getElementById('randCitySelect').value;
+        if (!selectedCity) return;
+        const cityInfo = getCityInfo(selectedCity);
+        if (!cityInfo) return;
+        document.getElementById('randEconomicLevel').value = cityInfo.economic_level;
+        document.getElementById('randEmissionFactor').value = cityInfo.emission_factor;
+        document.getElementById('randClimateType').value = cityInfo.climate_type;
+    }
+    document.getElementById('randProvinceSelect').addEventListener('change', updateRandCities);
+    document.getElementById('randCitySelect').addEventListener('change', autoFillRand);
+
+    // 模式切换 (Fixed / Range)
+    function setupModeSwitches() {
+        const heightRadios = document.querySelectorAll('input[name="heightMode"]');
+        const areaRadios = document.querySelectorAll('input[name="areaMode"]');
+        heightRadios.forEach(radio => {
+            radio.addEventListener('change', () => {
+                document.getElementById('heightFixedDiv').style.display = radio.value === 'fixed' ? 'block' : 'none';
+                document.getElementById('heightRangeDiv').style.display = radio.value === 'range' ? 'block' : 'none';
+            });
+        });
+        areaRadios.forEach(radio => {
+            radio.addEventListener('change', () => {
+                document.getElementById('areaFixedDiv').style.display = radio.value === 'fixed' ? 'block' : 'none';
+                document.getElementById('areaRangeDiv').style.display = radio.value === 'range' ? 'block' : 'none';
+            });
+        });
+        // 初始状态
+        document.getElementById('heightFixedDiv').style.display = 'block';
+        document.getElementById('heightRangeDiv').style.display = 'none';
+        document.getElementById('areaFixedDiv').style.display = 'block';
+        document.getElementById('areaRangeDiv').style.display = 'none';
+    }
+
+    // 滑动条显示值
+    function setupSliders() {
+        const heightStepSlider = document.getElementById('heightStepSlider');
+        const areaStepSlider = document.getElementById('areaStepSlider');
+        if (heightStepSlider) {
+            heightStepSlider.addEventListener('input', () => document.getElementById('heightStepVal').innerText = heightStepSlider.value);
+        }
+        if (areaStepSlider) {
+            areaStepSlider.addEventListener('input', () => document.getElementById('areaStepVal').innerText = areaStepSlider.value);
+        }
+    }
+
+    // 随机预测提交
+    document.getElementById('randomForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+
+        // 获取勾选的值（每个参数至少一个）
+        const greenVals = Array.from(document.querySelectorAll('input[name="green_values"]:checked')).map(cb => cb.value);
+        const basementVals = Array.from(document.querySelectorAll('input[name="basement_values"]:checked')).map(cb => parseInt(cb.value));
+        const materialVals = Array.from(document.querySelectorAll('input[name="material_values"]:checked')).map(cb => cb.value);
+        const prefabVals = Array.from(document.querySelectorAll('input[name="prefab_values"]:checked')).map(cb => cb.value);
+        if (greenVals.length === 0 || basementVals.length === 0 || materialVals.length === 0 || prefabVals.length === 0) {
+            alert('Please select at least one value for each parameter (Green label, Basement, Material, Prefab).');
+            return;
+        }
+
+        const province = document.getElementById('randProvinceSelect').value;
+        const city = document.getElementById('randCitySelect').value;
+        if (!province || !city) {
+            alert('Please select province and city.');
+            return;
+        }
+        const cityInfo = getCityInfo(city);
+        if (!cityInfo) {
+            alert('City not found or not supported.');
+            return;
+        }
+        const economic_level = cityInfo.economic_level;
+        const emission_factor = cityInfo.emission_factor;
+        const climate_type = cityInfo.climate_type;
+
+        // 高度取值列表
+        let heightValues;
+        const heightMode = document.querySelector('input[name="heightMode"]:checked').value;
+        if (heightMode === 'fixed') {
+            heightValues = [parseFloat(document.getElementById('heightFixedValue').value)];
+        } else {
+            const start = parseFloat(document.getElementById('heightStart').value);
+            const end = parseFloat(document.getElementById('heightEnd').value);
+            const step = parseFloat(document.getElementById('heightStepSlider').value);
+            heightValues = [];
+            for (let h = start; h <= end + 1e-9; h += step) {
+                heightValues.push(parseFloat(h.toFixed(2)));
+            }
+            if (heightValues[heightValues.length-1] !== end) heightValues.push(end);
+        }
+
+        // 面积取值列表
+        let areaValues;
+        const areaMode = document.querySelector('input[name="areaMode"]:checked').value;
+        if (areaMode === 'fixed') {
+            areaValues = [parseFloat(document.getElementById('areaFixedValue').value)];
+        } else {
+            const start = parseFloat(document.getElementById('areaStart').value);
+            const end = parseFloat(document.getElementById('areaEnd').value);
+            const step = parseFloat(document.getElementById('areaStepSlider').value);
+            areaValues = [];
+            for (let a = start; a <= end + 1e-9; a += step) {
+                areaValues.push(parseFloat(a.toFixed(2)));
+            }
+            if (areaValues[areaValues.length-1] !== end) areaValues.push(end);
+        }
+
+        const requestData = {
+            economic_level, emission_factor, climate_type,
+            green_values: greenVals,
+            basement_values: basementVals,
+            material_values: materialVals,
+            prefab_values: prefabVals,
+            height_mode: heightMode,
+            area_mode: areaMode,
+            height_fixed: heightMode === 'fixed' ? heightValues[0] : null,
+            area_fixed: areaMode === 'fixed' ? areaValues[0] : null,
+            height_start: heightMode === 'range' ? parseFloat(document.getElementById('heightStart').value) : null,
+            height_end: heightMode === 'range' ? parseFloat(document.getElementById('heightEnd').value) : null,
+            height_step: heightMode === 'range' ? parseFloat(document.getElementById('heightStepSlider').value) : null,
+            area_start: areaMode === 'range' ? parseFloat(document.getElementById('areaStart').value) : null,
+            area_end: areaMode === 'range' ? parseFloat(document.getElementById('areaEnd').value) : null,
+            area_step: areaMode === 'range' ? parseFloat(document.getElementById('areaStepSlider').value) : null
+        };
+
+        const response = await fetch('/random_predict', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(requestData)
+        });
+        const result = await response.json();
+        if (result.error) {
+            alert(result.error);
+            return;
+        }
+
+        // 渲染表格
+        const tbody = document.querySelector('#randomResultTable tbody');
+        tbody.innerHTML = '';
+        result.combinations.forEach((comb, idx) => {
+            const row = tbody.insertRow();
+            row.insertCell(0).innerText = idx+1;
+            row.insertCell(1).innerText = comb.green;
+            row.insertCell(2).innerText = comb.basement;
+            row.insertCell(3).innerText = comb.material;
+            row.insertCell(4).innerText = comb.prefab;
+            row.insertCell(5).innerText = comb.height;
+            row.insertCell(6).innerText = comb.area;
+            row.insertCell(7).innerText = comb.intensity;
+        });
+
+        // 折线图
+        const intensities = result.combinations.map(c => c.intensity);
+        const maxIdx = intensities.indexOf(Math.max(...intensities));
+        const minIdx = intensities.indexOf(Math.min(...intensities));
+        const ctx = document.getElementById('randomLineChart').getContext('2d');
+        if (window.randomChart) window.randomChart.destroy();
+        window.randomChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: result.combinations.map((_, i) => i+1),
+                datasets: [{
+                    label: 'Embodied Carbon Intensity (kg CO₂e/m²)',
+                    data: intensities,
+                    borderColor: 'rgba(54, 162, 235, 1)',
+                    fill: false,
+                    pointBackgroundColor: (context) => {
+                        const index = context.dataIndex;
+                        if (index === maxIdx) return 'red';
+                        if (index === minIdx) return 'green';
+                        return 'rgba(54, 162, 235, 1)';
+                    },
+                    pointRadius: (context) => (context.dataIndex === maxIdx || context.dataIndex === minIdx) ? 6 : 3
+                }]
+            },
+            options: {
+                responsive: true,
+                plugins: {
+                    tooltip: { callbacks: { label: (ctx) => `Intensity: ${ctx.parsed.y.toFixed(2)} kg CO₂e/m²` } }
+                },
+                scales: { y: { title: { display: true, text: 'kg CO₂e/m²' } } }
+            }
+        });
+        document.getElementById('randomResult').style.display = 'block';
+
+        // 导出 Excel
+        document.getElementById('exportRandomExcel').onclick = () => {
+            const wsData = [['Case', 'Green label', 'Basement', 'Material', 'Prefab', 'Height (m)', 'Area (㎡)', 'Intensity (kg CO₂e/m²)']];
+            result.combinations.forEach((comb, idx) => {
+                wsData.push([idx+1, comb.green, comb.basement, comb.material, comb.prefab, comb.height, comb.area, comb.intensity]);
+            });
+            const ws = XLSX.utils.aoa_to_sheet(wsData);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, 'Random Predictions');
+            XLSX.writeFile(wb, `random_predictions.xlsx`);
+        };
+    });
+
+    // 选项卡切换
+    const tabSingle = document.getElementById('tabSingle');
+    const tabBatch = document.getElementById('tabBatch');
+    const tabRandom = document.getElementById('tabRandom');
+    const singleMode = document.getElementById('singleMode');
+    const batchMode = document.getElementById('batchMode');
+    const randomMode = document.getElementById('randomMode');
+
+    tabSingle.addEventListener('click', () => {
+        tabSingle.classList.add('active'); tabBatch.classList.remove('active'); tabRandom.classList.remove('active');
+        singleMode.classList.add('active'); batchMode.classList.remove('active'); randomMode.classList.remove('active');
+    });
+    tabBatch.addEventListener('click', () => {
+        tabBatch.classList.add('active'); tabSingle.classList.remove('active'); tabRandom.classList.remove('active');
+        batchMode.classList.add('active'); singleMode.classList.remove('active'); randomMode.classList.remove('active');
+    });
+    tabRandom.addEventListener('click', () => {
+        tabRandom.classList.add('active'); tabSingle.classList.remove('active'); tabBatch.classList.remove('active');
+        randomMode.classList.add('active'); singleMode.classList.remove('active'); batchMode.classList.remove('active');
+    });
+
+    // 批量预测提交
+    const batchForm = document.getElementById('batchForm');
+    const batchResultDiv = document.getElementById('batchResult');
+    batchForm.addEventListener('submit', function(e) {
+        e.preventDefault();
+        const fileInput = document.getElementById('batchFile');
+        if (!fileInput.files.length) {
+            batchResultDiv.innerHTML = '<p style="color:red;">Please select a file.</p>';
+            return;
+        }
+        const formData = new FormData();
+        formData.append('file', fileInput.files[0]);
+        batchResultDiv.innerHTML = '<p>Processing...</p>';
+        fetch('/batch_predict', { method: 'POST', body: formData })
+            .then(response => {
+                if (!response.ok) return response.json().then(err => { throw new Error(err.error || 'Server error'); });
+                return response.blob();
+            })
+            .then(blob => {
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'prediction_results.xlsx';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                window.URL.revokeObjectURL(url);
+                batchResultDiv.innerHTML = '<p style="color:green;">Prediction completed! Download started.</p>';
+            })
+            .catch(error => {
+                batchResultDiv.innerHTML = `<p style="color:red;">Error: ${error.message}</p>`;
+            });
+    });
+</script>
+</body>
+</html>

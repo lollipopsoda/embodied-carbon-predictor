@@ -1,0 +1,5 @@
+flask==1.1.2
+catboost==1.2.8
+pandas==1.4.4
+openpyxl==3.0.10
+numpy==1.21.5
